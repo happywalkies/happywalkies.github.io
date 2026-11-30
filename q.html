@@ -92,6 +92,13 @@
   .adjRow { display:flex; gap:8px; margin-top:10px; }
   .adjRow input { font-size:14px; padding:8px 10px; }
   .adjRow input.amt { flex:0 0 120px; }
+  .wrapSeg { flex-wrap:wrap; }
+  .wrapSeg button { flex:0 1 auto; padding:8px 12px; font-size:13px; }
+  .xChips { display:flex; flex-wrap:wrap; gap:6px; margin-top:10px; align-items:center; }
+  .xChips .lbl { font-size:12px; color:var(--muted); font-weight:600; }
+  .xChip { font:inherit; font-size:13px; font-weight:600; padding:4px 10px; border-radius:999px; border:1px solid var(--line); background:#fff; color:var(--muted); cursor:pointer; }
+  .xChip.on { background:#fff4d6; border-color:#e0b040; color:#8a5a00; }
+  .xTag { color:#8a5a00; font-weight:600; }
   #reqBox select { width:100%; font:inherit; padding:10px 12px; border:1px solid var(--line); border-radius:8px; background:#fff; color:var(--brand); }
   .hidden { display:none !important; }
 </style>
@@ -168,6 +175,8 @@
           <label for="fPause">Tạm nghỉ đến hết ngày <span class="meta">(khách đi vắng, để trống nếu không)</span></label>
           <input id="fPause" type="date">
         </div>
+        <div id="fExtrasBox"><label>Phụ phí <span class="meta">(bấm để chọn, nhiều loại được)</span></label>
+          <div id="fExtras" class="seg wrapSeg"></div></div>
         <label for="fNote">Ghi chú cho nhân viên</label>
         <textarea id="fNote" maxlength="300"></textarea>
         <div class="actions">
@@ -285,6 +294,22 @@
     chips.appendChild(el('span', 'chip', num(w.km) + ' km'));
     c.appendChild(chips);
     if (w.note) c.appendChild(el('p', 'note', w.note));
+    // Phụ phí: walk chờ duyệt bấm để bật/tắt (lưu khi duyệt); walk đã duyệt chỉ xem
+    w.sel = (w.extras || []).slice();
+    var allX = pending ? (data.extras || []) : w.sel;
+    if (allX.length) {
+      var xc = el('div', 'xChips');
+      xc.appendChild(el('span', 'lbl', 'Phụ phí:'));
+      allX.forEach(function (n) {
+        var b = el(pending ? 'button' : 'span', 'xChip' + (w.sel.indexOf(n) >= 0 ? ' on' : ''), n);
+        if (pending) b.onclick = function () {
+          var i = w.sel.indexOf(n); i >= 0 ? w.sel.splice(i, 1) : w.sel.push(n);
+          b.classList.toggle('on', w.sel.indexOf(n) >= 0);
+        };
+        xc.appendChild(b);
+      });
+      c.appendChild(xc);
+    }
     if (w.folderUrl) {
       var a = el('a', 'photosLink', 'Xem ảnh / video ↗'); a.href = w.folderUrl; a.target = '_blank'; a.rel = 'noopener';
       c.appendChild(a);
@@ -317,7 +342,8 @@
   }
   function approve(w, buttons, okText) {
     buttons.forEach(function (b) { b.disabled = true; });
-    call('approveWalk', mpin, w.row, w.dog, w.when).then(function () {
+    call('approveWalk', mpin, w.row, w.dog, w.when, w.sel || []).then(function () {
+      w.extras = (w.sel || []).slice();
       data.pending = data.pending.filter(function (x) { return x !== w; });
       var today = new Date(), iso = today.getFullYear() + '-' + ('0' + (today.getMonth() + 1)).slice(-2) + '-' + ('0' + today.getDate()).slice(-2);
       if (w.when.slice(0, 10) === iso) data.today.unshift(w);
@@ -425,7 +451,9 @@
       c.appendChild(el('span', 'time', it.hhmm));
       var who = el('div', 'who');
       who.appendChild(el('div', 'dog', it.dog));
-      who.appendChild(el('div', 'meta', (it.staff || 'Chưa giao ai') + ' · ' + it.type + (it.note ? ' · ' + it.note : '')));
+      var meta = el('div', 'meta', (it.staff || 'Chưa giao ai') + ' · ' + it.type + (it.note ? ' · ' + it.note : ''));
+      if (it.extras && it.extras.length) meta.appendChild(el('span', 'xTag', ' · + ' + it.extras.join(', ')));
+      who.appendChild(meta);
       c.appendChild(who);
       var text = STATE_TEXT[it.state] || '';
       if (it.state === 'on') text = 'Đang dắt từ ' + it.checkIn;
@@ -442,6 +470,7 @@
       line.appendChild(el('b', null, r.time + ' · ' + r.dog));
       line.appendChild(document.createTextNode(' — ' + when + ' · ' + (r.staff || 'chưa giao') + ' · ' + r.type +
         (r.pause && r.pause >= sched.today ? ' · nghỉ đến ' + ddmm(r.pause) : '')));
+      if (r.extras && r.extras.length) line.appendChild(el('span', 'xTag', ' · + ' + r.extras.join(', ')));
       line.onclick = function () { openForm(r); };
       rules.appendChild(line);
     });
@@ -473,11 +502,15 @@
       b.onclick = function () { form.kind = b.getAttribute('data-k'); renderForm(); };
     });
     show('onceBox', form.kind === 'once'); show('weeklyBox', form.kind === 'weekly');
+    var allX = (sched.extras || []).concat(form.extras.filter(function (n) { return (sched.extras || []).indexOf(n) < 0; }));
+    segButtons('fExtras', allX, function (n) { return n; }, function (n) { return form.extras.indexOf(n) >= 0; },
+      function (n) { var i = form.extras.indexOf(n); i >= 0 ? form.extras.splice(i, 1) : form.extras.push(n); renderForm(); });
+    show('fExtrasBox', allX.length > 0);
   }
   function openForm(r) {
     editing = r || null;
-    form = r ? { type: r.type, kind: r.once ? 'once' : 'weekly', days: r.days.slice() }
-      : { type: sched.types[0], kind: 'weekly', days: [] };
+    form = r ? { type: r.type, kind: r.once ? 'once' : 'weekly', days: r.days.slice(), extras: (r.extras || []).slice() }
+      : { type: sched.types[0], kind: 'weekly', days: [], extras: [] };
     $('formTitle').textContent = r ? 'Sửa lịch ' + r.dog + ' ' + r.time : 'Thêm walk';
     fillSelect('fDog', sched.dogs, '— Chọn bé —', r ? r.dog : '');
     fillSelect('fStaff', sched.staff, 'Ai cũng được', r ? r.staff : '');
@@ -493,7 +526,8 @@
   $('addBtn').onclick = function () { openForm(null); };
   $('cancelBtn').onclick = closeForm;
   $('saveBtn').onclick = function () {
-    var d = { dog: $('fDog').value, staff: $('fStaff').value, time: $('fTime').value, type: form.type, note: $('fNote').value.trim() };
+    var d = { dog: $('fDog').value, staff: $('fStaff').value, time: $('fTime').value, type: form.type, note: $('fNote').value.trim(),
+      extras: form.extras };
     if (form.kind === 'once') d.once = $('fDate').value; else { d.days = form.days; d.pause = $('fPause').value; }
     var err = !d.dog ? 'Chọn bé.' : !d.time ? 'Nhập giờ.' : form.kind === 'once' && !d.once ? 'Chọn ngày.' :
       form.kind === 'weekly' && !d.days.length ? 'Chọn ít nhất 1 thứ.' : '';
