@@ -29,6 +29,7 @@
   th { text-align:left; font-size:12px; color:var(--muted); font-weight:600; border-bottom:2px solid var(--line); padding:6px 4px; }
   td { padding:7px 4px; border-bottom:1px solid var(--line); vertical-align:top; }
   .r { text-align:right; white-space:nowrap; }
+  tr.extra td { font-size:13px; color:#8a5a00; padding-top:0; }
   .sum { margin-top:10px; font-size:14px; }
   .sum div { display:flex; justify-content:space-between; padding:3px 4px; }
   .sum .total { font-size:20px; font-weight:700; border-top:2px solid var(--brand); margin-top:6px; padding-top:8px; }
@@ -107,10 +108,18 @@
       var tr = el('tr');
       [l.d, l.dog, /^\d+$/.test(String(l.type)) ? l.type + "'" : l.type, vnd(l.price)].forEach(function (v, i) { tr.appendChild(el('td', i === 3 ? 'r' : '', v)); });
       tb.appendChild(tr);
+      (l.extras || []).forEach(function (x) {
+        var er = el('tr', 'extra');
+        er.appendChild(el('td', null, ''));
+        var td = el('td', null, '+ Phụ phí ' + x.n); td.colSpan = 2; er.appendChild(td);
+        er.appendChild(el('td', 'r', vnd(x.p)));
+        tb.appendChild(er);
+      });
     });
     var sum = $('sum');
     function row(label, value, cls) { var d = el('div', cls); d.appendChild(el('span', null, label)); d.appendChild(el('span', null, value)); sum.appendChild(d); }
-    row(b.count + ' buổi dắt', vnd(b.sub));
+    var hasExtra = b.lines.some(function (l) { return l.extras && l.extras.length; });
+    row(b.count + ' buổi dắt' + (hasExtra ? ' (gồm phụ phí)' : ''), vnd(b.sub));
     if (b.adj) row(b.adj < 0 ? 'Giảm giá' : 'Phụ thu', vnd(b.adj));
     row('Tổng cộng', vnd(b.total), 'total');
     if (b.note) { $('note').textContent = b.note; $('note').classList.remove('hidden'); }
