@@ -90,6 +90,7 @@
   .wDetail span { white-space:pre-wrap; word-break:break-word; }
   .wDetail a, .homeInfo a { color:var(--brand); font-weight:700; }
   .mapLink { display:inline-block; margin-left:8px; }
+  .xTag { font-size:12px; font-weight:700; color:#8a5a00; background:#fff4d6; border-radius:999px; padding:1px 7px; margin-left:6px; white-space:nowrap; }
   .wItem .open { font-size:11px; font-weight:700; color:#8a5a00; background:#fff4d6; border-radius:999px; padding:1px 7px; margin-left:6px; }
   .fromCheck { margin-top:8px; font-size:13px; color:var(--brand); background:var(--soft); border-radius:8px; padding:6px 10px; }
   .hidden { display:none; }
@@ -289,10 +290,14 @@
     return el;
   }
   // Chi tiết 1 walk (bấm để mở): ghi chú lịch + thông tin đến nhà của bé
-  function walkDetails(dog, note) {
+  function vnd(n) { return Math.round(Number(n) || 0).toString().replace(/\B(?=(\d{3})+(?!\d))/g, '.') + ' đ'; }
+  function extrasText(extras) {
+    return (extras || []).map(function (x) { return x.name + (x.staff ? ' (bạn nhận +' + vnd(x.staff) + ')' : ''); }).join(', ');
+  }
+  function walkDetails(dog, note, extras) {
     var d = (state.dogInfo || {})[dog] || {}, box = document.createElement('div');
     box.className = 'wDetail hidden';
-    [['Ghi chú', note], ['Địa chỉ', d.address], ['Cách vào nhà', d.access], ['Bé thường ở đâu / lưu ý', d.notes]].forEach(function (x) {
+    [['Phụ phí', extrasText(extras)], ['Ghi chú', note], ['Địa chỉ', d.address], ['Cách vào nhà', d.access], ['Bé thường ở đâu / lưu ý', d.notes]].forEach(function (x) {
       if (!x[1]) return;
       var row = document.createElement('div'), b = document.createElement('b'), s = document.createElement('span');
       b.textContent = x[0]; linkify(s, x[1]);
@@ -308,8 +313,12 @@
     return box.childNodes.length ? box : null;
   }
   // Gắn chi tiết vào 1 dòng: bấm dòng để mở/đóng
-  function attachDetails(row, target, dog, note) {
-    var det = walkDetails(dog, note);
+  function attachDetails(row, target, dog, note, extras) {
+    if (extras && extras.length) {
+      var tag = document.createElement('span'); tag.className = 'xTag'; tag.textContent = '💰 ' + extras.map(function (x) { return x.name; }).join(', ');
+      target.appendChild(tag);
+    }
+    var det = walkDetails(dog, note, extras);
     if (!det) return;
     var hint = document.createElement('span'); hint.className = 'more'; hint.textContent = note ? '📝 ▾' : '▾';
     target.appendChild(hint);
@@ -363,7 +372,7 @@
           var t = document.createElement('div'); t.textContent = it.time + ' · ' + it.dog + ' · ' + it.type;
           if (!it.mine) { var o = document.createElement('span'); o.className = 'open'; o.textContent = 'chưa giao ai'; t.appendChild(o); }
           r.appendChild(t);
-          attachDetails(r, t, it.dog, it.note);
+          attachDetails(r, t, it.dog, it.note, it.extras);
           w.appendChild(r);
         });
         box.appendChild(w);
@@ -406,7 +415,7 @@
       }
       info.appendChild(t); info.appendChild(sub);
       row.appendChild(info); if (btn) row.appendChild(btn);
-      attachDetails(row, t, it.dog, it.note);
+      attachDetails(row, t, it.dog, it.note, it.extras);
       box.appendChild(row);
     });
   }
