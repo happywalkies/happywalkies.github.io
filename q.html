@@ -194,7 +194,8 @@
 <div id="toast"></div>
 
 <script>
-  var API = 'https://script.google.com/macros/s/AKfycbxLQ_VTlsAbc3rsxsHRvL3SA1-NhaiWJRDyd2CKDNWRLjA8aO1aCgl8NzIYpO8YAiwxKA/exec';
+  // Qua Cloudflare Worker. Quay lại hệ cũ hẳn: 'https://script.google.com/macros/s/AKfycbxLQ_VTlsAbc3rsxsHRvL3SA1-NhaiWJRDyd2CKDNWRLjA8aO1aCgl8NzIYpO8YAiwxKA/exec'
+  var API = 'https://hw-walk-report.hw-walk-report.workers.dev/';
   var mpin = null, data = { pending: [], today: [] };
 
   function $(id) { return document.getElementById(id); }
