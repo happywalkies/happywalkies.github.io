@@ -124,6 +124,29 @@
       <button id="tabQueue" class="on">Hàng chờ</button>
       <button id="tabSched">Lịch dắt</button>
       <button id="tabBill">Bill</button>
+      <button id="tabDogs">Bé</button>
+    </div>
+    <div id="dogsView" class="hidden">
+      <button class="btn full" id="addDogBtn" style="margin:0 0 12px">+ Thêm bé</button>
+      <div id="dogForm" class="card form hidden">
+        <b id="dogFormTitle">Thêm bé</b>
+        <label for="dName" style="margin-top:12px">Tên bé / khách</label>
+        <input id="dName" maxlength="60" placeholder="vd. Milo (chị Lan)">
+        <label for="dAddress">Địa chỉ</label>
+        <textarea id="dAddress" maxlength="300"></textarea>
+        <label for="dAccess">Cách vào nhà <span class="meta">(nhân viên được giao lịch mới thấy)</span></label>
+        <textarea id="dAccess" maxlength="500"></textarea>
+        <label for="dNotes">Bé thường ở đâu / lưu ý</label>
+        <textarea id="dNotes" maxlength="500"></textarea>
+        <label for="dZalo">Link group Zalo <span class="meta">(chỉ quản lý thấy)</span></label>
+        <input id="dZalo" type="url" maxlength="300" placeholder="https://zalo.me/g/...">
+        <div class="actions">
+          <button class="btn" id="dogSaveBtn">Lưu</button>
+          <button class="btn alt" id="dogCancelBtn">Hủy</button>
+        </div>
+      </div>
+      <div id="dogList"></div>
+      <p class="meta">Giá riêng từng bé và ô "Hiện bản đồ" vẫn sửa ở tab Dogs của Google Sheet.</p>
     </div>
     <div id="billView" class="hidden">
       <div class="week">
@@ -268,10 +291,10 @@
   $('pinBtn').onclick = function () { login(); };
   $('pin').onkeydown = function (e) { if (e.key === 'Enter') login(); };
   $('logoutBtn').onclick = function () {
-    store('hw_mpin', null); cclear(); mpin = null; $('pin').value = ''; sched = null; bills = null;
+    store('hw_mpin', null); cclear(); mpin = null; $('pin').value = ''; sched = null; bills = null; dogs = null;
     show('listView', false); show('reloadBtn', false); show('logoutBtn', false); show('pinView', true);
   };
-  $('reloadBtn').onclick = function () { tab === 'sched' ? loadSched(true) : tab === 'bill' ? loadBills(true) : refresh(); };
+  $('reloadBtn').onclick = function () { tab === 'sched' ? loadSched(true) : tab === 'bill' ? loadBills(true) : tab === 'dogs' ? loadDogs(true) : refresh(); };
   function refresh() {
     $('reloadBtn').disabled = true;
     call('managerQueue', mpin).then(function (res) { data = res; cset('queue', res); render(); toast('Đã cập nhật'); })
@@ -374,12 +397,91 @@
   function setTab(t) {
     tab = t;
     $('tabQueue').classList.toggle('on', t === 'queue'); $('tabSched').classList.toggle('on', t === 'sched');
-    $('tabBill').classList.toggle('on', t === 'bill');
-    show('queueView', t === 'queue'); show('schedView', t === 'sched'); show('billView', t === 'bill');
-    document.querySelector('.hwSub').textContent = t === 'queue' ? 'Hàng chờ' : t === 'sched' ? 'Lịch dắt' : 'Bill';
+    $('tabBill').classList.toggle('on', t === 'bill'); $('tabDogs').classList.toggle('on', t === 'dogs');
+    show('queueView', t === 'queue'); show('schedView', t === 'sched'); show('billView', t === 'bill'); show('dogsView', t === 'dogs');
+    document.querySelector('.hwSub').textContent = t === 'queue' ? 'Hàng chờ' : t === 'sched' ? 'Lịch dắt' : t === 'bill' ? 'Bill' : 'Bé';
     if (t === 'sched' && !sched) loadSched();
     if (t === 'bill' && !bills) loadBills();
+    if (t === 'dogs' && !dogs) loadDogs();
   }
+  $('tabDogs').onclick = function () { setTab('dogs'); };
+
+  // ---- Bé: thêm / sửa thông tin (ghi vào tab Dogs) ----
+  var dogs = null, dogEditing = null;
+  function loadDogs(withToast) {
+    var cached = cget('dogs');
+    if (cached && !dogs) { dogs = cached; renderDogs(); }
+    else if (!dogs) $('dogList').innerHTML = '<div class="card empty">Đang tải...</div>';
+    $('reloadBtn').disabled = true;
+    return call('managerDogs', mpin).then(function (res) {
+      setDogs(res);
+      if (withToast) toast('Đã cập nhật');
+    }).catch(function (e) {
+      if (!dogs) $('dogList').innerHTML = '';
+      toast(e.message, true);
+    }).then(function () { $('reloadBtn').disabled = false; });
+  }
+  function setDogs(res) { dogs = res; cset('dogs', res); renderDogs(); }
+  function renderDogs() {
+    var box = $('dogList'); box.innerHTML = '';
+    box.appendChild(el('h2', null, 'Các bé (' + dogs.length + ')'));
+    if (!dogs.length) return box.appendChild(el('div', 'card empty', 'Chưa có bé nào.'));
+    dogs.forEach(function (d) {
+      var c = el('div', 'card');
+      var top = el('div', 'top');
+      top.appendChild(el('span', 'dog', d.name));
+      c.appendChild(top);
+      c.appendChild(el('div', 'meta', d.address || 'Chưa có địa chỉ'));
+      var miss = [];
+      if (!d.access) miss.push('cách vào nhà');
+      if (!d.zalo) miss.push('link Zalo');
+      if (miss.length) c.appendChild(el('div', 'warn', 'Chưa có ' + miss.join(', ') + '.'));
+      if (!d.link) c.appendChild(el('div', 'warn', 'Chưa có link báo cáo (tự tạo trong vài phút).'));
+      var actions = el('div', 'actions');
+      if (d.link) {
+        var copy = el('button', 'btn', 'Copy link báo cáo');
+        copy.onclick = function () { var ok = copyText(d.link); toast(ok ? 'Đã copy link báo cáo của ' + d.name : 'Không copy được', !ok); };
+        actions.appendChild(copy);
+      }
+      var edit = el('button', 'btn alt', 'Sửa');
+      edit.onclick = function () { openDogForm(d); };
+      actions.appendChild(edit);
+      c.appendChild(actions);
+      box.appendChild(c);
+    });
+  }
+  function openDogForm(d) {
+    dogEditing = d || null;
+    $('dogFormTitle').textContent = d ? 'Sửa thông tin ' + d.name : 'Thêm bé';
+    $('dName').value = d ? d.name : ''; $('dName').disabled = !!d;
+    $('dAddress').value = d ? d.address : ''; $('dAccess').value = d ? d.access : '';
+    $('dNotes').value = d ? d.notes : ''; $('dZalo').value = d ? d.zalo : '';
+    show('dogForm', true); show('addDogBtn', false);
+    $('dogForm').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    if (!d) $('dName').focus();
+  }
+  function closeDogForm() { dogEditing = null; show('dogForm', false); show('addDogBtn', true); }
+  $('addDogBtn').onclick = function () { openDogForm(null); };
+  $('dogCancelBtn').onclick = closeDogForm;
+  $('dogSaveBtn').onclick = function () {
+    var isNew = !dogEditing;
+    var d = { name: isNew ? $('dName').value.replace(/\s+/g, ' ').trim() : dogEditing.name, address: $('dAddress').value.trim(),
+      access: $('dAccess').value.trim(), notes: $('dNotes').value.trim(), zalo: $('dZalo').value.trim() };
+    if (!d.name) return toast('Chưa nhập tên bé.', true);
+    if (d.zalo && !/^https:\/\//.test(d.zalo)) return toast('Link group Zalo phải bắt đầu bằng https://', true);
+    var btn = $('dogSaveBtn'); btn.disabled = true; btn.textContent = 'Đang lưu...';
+    call('saveDog', mpin, d, isNew).then(function (res) {
+      setDogs(res); closeDogForm();
+      sched = null; cclearSched(); // danh sách bé trong Lịch dắt cập nhật lại
+      var x = res.filter(function (y) { return y.name === d.name; })[0];
+      if (isNew && x && x.link) {
+        var ok = copyText(x.link);
+        toast('Đã thêm ' + d.name + (ok ? ' · link báo cáo đã copy' : ''));
+      } else toast(isNew ? 'Đã thêm ' + d.name : 'Đã lưu');
+    }).catch(function (e) { toast('Chưa lưu được: ' + e.message, true); })
+      .then(function () { btn.disabled = false; btn.textContent = 'Lưu'; });
+  };
+  function cclearSched() { try { Object.keys(localStorage).forEach(function (k) { if (k.indexOf('hwq_sched_') === 0) localStorage.removeItem(k); }); } catch (e) {} }
   $('tabBill').onclick = function () { setTab('bill'); };
   $('tabQueue').onclick = function () { setTab('queue'); };
   $('tabSched').onclick = function () { setTab('sched'); };
