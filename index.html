@@ -195,8 +195,10 @@
     var el = $('stravaStatus'); el.textContent = text || ''; el.className = 'status' + (kind ? ' ' + kind : '');
     if (!text) $('stravaRaw').classList.add('hidden');
   }
-  // Gọi API của Google Apps Script (doPost). text/plain để trình duyệt không cần preflight CORS.
-  var API = 'https://script.google.com/macros/s/AKfycbxLQ_VTlsAbc3rsxsHRvL3SA1-NhaiWJRDyd2CKDNWRLjA8aO1aCgl8NzIYpO8YAiwxKA/exec';
+  // Gọi API qua Cloudflare Worker (chế độ pull: Worker chuyển sang Apps Script; live: Worker tự làm).
+  // text/plain để trình duyệt không cần preflight CORS.
+  // Quay lại hệ cũ hẳn (Worker hỏng): đổi API về 'https://script.google.com/macros/s/AKfycbxLQ_VTlsAbc3rsxsHRvL3SA1-NhaiWJRDyd2CKDNWRLjA8aO1aCgl8NzIYpO8YAiwxKA/exec'
+  var API = 'https://hw-walk-report.hw-walk-report.workers.dev/';
   function call(fn) {
     var args = [].slice.call(arguments, 1);
     return fetch(API, {
@@ -477,7 +479,7 @@
   function adhocCheckIn(btn) {
     var dog = $('adDog').value;
     if (!dog) return msg('dayMsg', 'Chọn chó trước khi check in.', 'err');
-    doCheck('in', { key: '', dog: dog, type: Number($('adType').value) }, btn);
+    doCheck('in', { key: '', dog: dog, type: $('adType').value }, btn);
   }
   // Điền sẵn form report từ lần check in/out (ảnh Strava vẫn ghi đè giờ, phút, km nếu đọc được)
   function prefillFromCheck(it, quiet) {
@@ -730,6 +732,7 @@
       data.stravaFileId = state.strava.fileId;
       data.dogFileIds = state.dogs.map(function (it) { return it.fileId; });
       data.hasVideo = !!state.video;
+      data.videoFileIds = state.video && state.video.fileId ? [state.video.fileId] : [];
       data.checkId = state.checkId || '';
       return state.token.then(function (token) { return call('submitWalk', state.pin, token, data); });
     }).then(function () {
