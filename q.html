@@ -100,6 +100,34 @@
   .xChip.on { background:#fff4d6; border-color:#e0b040; color:#8a5a00; }
   .xTag { color:#8a5a00; font-weight:600; }
   #reqBox select { width:100%; font:inherit; padding:10px 12px; border:1px solid var(--line); border-radius:8px; background:#fff; color:var(--brand); }
+  /* Lịch: thanh chọn kiểu xem + bộ lọc (tự nhớ) */
+  .vbar { display:flex; gap:6px; margin-bottom:8px; }
+  .vbar .seg { flex:1; gap:4px; flex-wrap:nowrap; }
+  .vbar #vRange { flex:0 0 auto; }
+  .seg.mini button { min-width:0; padding:7px 4px; font-size:12px; border-width:1px; white-space:nowrap; }
+  .vbar select { flex:1; min-width:0; font:inherit; font-size:14px; padding:8px 10px; border:1px solid var(--line); border-radius:8px; background:#fff; color:var(--brand); }
+  .vbar select.on { border-color:var(--brand); background:var(--soft); font-weight:600; }
+  .legend { display:flex; flex-wrap:wrap; gap:6px; margin:0 0 10px; }
+  .legend span { font-size:12px; font-weight:600; border-radius:999px; padding:2px 10px; color:var(--brand); }
+  .dayHead { display:flex; justify-content:space-between; align-items:baseline; margin:16px 0 8px; font-weight:700; }
+  .dayHead:first-child { margin-top:0; }
+  .dayHead span { font-size:13px; color:var(--muted); font-weight:500; }
+  .dayHead.today { color:#1b6fa8; }
+  .gWrap { overflow-x:auto; background:#fff; border:1px solid var(--line); border-radius:12px; margin-bottom:12px; -webkit-overflow-scrolling:touch; }
+  .grid { display:flex; min-width:100%; }
+  .gTimes { flex:0 0 40px; position:relative; border-right:1px solid var(--line); background:#fff; position:sticky; left:0; z-index:2; }
+  .gTimes div { position:absolute; right:4px; font-size:11px; color:var(--muted); transform:translateY(-50%); }
+  .gCol { flex:1 0 92px; border-right:1px solid var(--line); min-width:92px; }
+  .gCol:last-child { border-right:0; }
+  .gHead { height:38px; padding:4px; text-align:center; font-size:12px; font-weight:700; border-bottom:1px solid var(--line); line-height:1.25; overflow:hidden; white-space:pre-line; }
+  .gHead.today { background:var(--soft); }
+  .gBody { position:relative; background-image:linear-gradient(var(--line) 1px, transparent 1px); }
+  .ev { position:absolute; border-radius:6px; padding:2px 4px; font-size:11px; line-height:1.25; overflow:hidden; cursor:pointer; border-left:3px solid var(--brand); color:var(--brand); }
+  .ev b { display:block; font-size:12px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .ev.done { opacity:.6; }
+  .ev.late, .ev.missed { border-left-color:var(--err); }
+  .ev.on { border-left-color:#1e7a3b; }
+  .dot { display:inline-block; width:10px; height:10px; border-radius:50%; margin-right:6px; vertical-align:middle; }
   .hidden { display:none !important; }
 </style>
 </head>
@@ -172,7 +200,16 @@
         <b id="weekLabel"></b>
         <button id="nextWeek" aria-label="Tuần sau">›</button>
       </div>
+      <div class="vbar">
+        <div id="vMode" class="seg mini"></div>
+        <div id="vRange" class="seg mini"></div>
+      </div>
+      <div class="vbar">
+        <select id="vDog" aria-label="Lọc theo bé"></select>
+        <select id="vStaff" aria-label="Lọc theo nhân viên"></select>
+      </div>
       <div id="days" class="days"></div>
+      <div id="legend" class="legend"></div>
       <div id="dayItems"></div>
       <button class="btn full" id="addBtn">+ Thêm walk</button>
 
@@ -546,39 +583,62 @@
   function renderSched() {
     renderRequests();
     $('tabSched').textContent = 'Lịch dắt' + ((sched.requests || []).length ? ' (' + sched.requests.length + ')' : '');
+    renderViewBar();
     var box = $('days'); box.innerHTML = '';
+    show('days', vp.range === 'day');
     sched.days.forEach(function (d) {
+      var n = d.items.filter(passFilter).length;
       var b = el('button', (d.date === selDay ? 'on' : '') + (d.date === sched.today ? ' today' : ''));
       var parts = d.label.split(' ');
       b.appendChild(document.createTextNode(parts[0]));
       b.appendChild(el('b', null, parts[1].slice(0, 2)));
-      b.appendChild(el('i', null, d.items.length ? d.items.length + ' walk' : '–'));
+      b.appendChild(el('i', null, n ? n + ' walk' : '–'));
       b.onclick = function () { selDay = d.date; renderSched(); };
       box.appendChild(b);
     });
     var day = sched.days.filter(function (d) { return d.date === selDay; })[0] || sched.days[0];
     selDay = day.date;
+    var days = vp.range === 'day' ? [day] : sched.days;
     var list = $('dayItems'); list.innerHTML = '';
-    if (!day.items.length) list.appendChild(el('div', 'card empty', 'Chưa có walk nào ngày ' + day.label + '.'));
-    day.items.forEach(function (it) {
-      var c = el('div', 'card slot');
-      c.appendChild(el('span', 'time', it.hhmm));
-      var who = el('div', 'who');
-      who.appendChild(el('div', 'dog', it.dog));
-      var meta = el('div', 'meta', (it.staff || 'Chưa giao ai') + ' · ' + it.type + (it.note ? ' · ' + it.note : ''));
-      if (it.extras && it.extras.length) meta.appendChild(el('span', 'xTag', ' · + ' + it.extras.join(', ')));
-      who.appendChild(meta);
-      c.appendChild(who);
-      var text = STATE_TEXT[it.state] || '';
-      if (it.state === 'on') text = 'Đang dắt từ ' + it.checkIn;
-      if (it.state === 'done') text = it.checkIn + '–' + it.checkOut + (it.late >= 15 ? ' · trễ ' + it.late + "'" : '');
-      c.appendChild(el('span', 'st ' + it.state, text));
-      c.onclick = function () { var r = ruleByRow(it.row); if (r) openForm(r); };
-      list.appendChild(c);
-    });
+    renderLegend();
+    if (vp.mode === 'grid') {
+      // Lưới: cột = ngày, hàng = giờ
+      list.appendChild(gridEl(days.map(function (d) {
+        var p = d.label.split(' ');
+        return { title: p[0] + '\n' + p[1], today: d.date === sched.today, items: d.items.filter(passFilter) };
+      })));
+      if (!days.some(function (d) { return d.items.some(passFilter); })) list.appendChild(el('div', 'card empty', emptyText(days)));
+    } else if (vp.mode === 'staff') {
+      // Cột theo nhân viên, mỗi ngày một lưới
+      days.forEach(function (d) {
+        var items = d.items.filter(passFilter);
+        list.appendChild(dayHead(d, items.length));
+        if (!items.length) return list.appendChild(el('div', 'card empty', 'Không có walk.'));
+        var names = vp.staff && vp.staff !== '-' ? [vp.staff] : sched.staff.filter(function (s) {
+          return !vp.dog || items.some(function (it) { return it.staff === s; });
+        });
+        if (items.some(function (it) { return !it.staff; })) names = names.concat(['']);
+        list.appendChild(gridEl(names.map(function (s) {
+          return { title: s || 'Chưa giao ai', staffKey: s, items: items.filter(function (it) { return (it.staff || '') === s; }) };
+        })));
+      });
+    } else {
+      // Danh sách theo ngày
+      var any = false;
+      days.forEach(function (d) {
+        var items = d.items.filter(passFilter);
+        if (vp.range === 'week' && !items.length) return;
+        any = true;
+        if (vp.range === 'week') list.appendChild(dayHead(d, items.length));
+        items.forEach(function (it) { list.appendChild(slotCard(it)); });
+      });
+      if (!any || (vp.range === 'day' && !day.items.some(passFilter))) list.appendChild(el('div', 'card empty', emptyText(days)));
+    }
     var rules = $('rules'); rules.innerHTML = '';
+    var shown = sched.rules.filter(passFilter);
     if (!sched.rules.length) rules.appendChild(el('div', 'empty', 'Chưa có lịch nào. Bấm "+ Thêm walk".'));
-    sched.rules.forEach(function (r) {
+    else if (!shown.length) rules.appendChild(el('div', 'empty', 'Không có lịch nào khớp bộ lọc.'));
+    shown.forEach(function (r) {
       var when = r.once ? 'Ngày ' + ddmm(r.once) : r.days.length === 7 ? 'Hằng ngày' : r.days.map(function (w) { return WD[w]; }).join(' ') || r.dayText;
       var line = el('div', 'ruleLine');
       line.appendChild(el('b', null, r.time + ' · ' + r.dog));
@@ -590,6 +650,123 @@
     });
   }
   function ruleByRow(row) { return sched.rules.filter(function (r) { return r.row === row; })[0]; }
+
+  // ---- Kiểu xem lịch + bộ lọc (nhớ trên máy: hw_schedView) ----
+  var vp = (function () {
+    var d = { mode: 'list', range: 'day', dog: '', staff: '' };
+    try { var s = JSON.parse(load('hw_schedView') || 'null'); if (s) for (var k in d) if (typeof s[k] === 'string') d[k] = s[k]; } catch (e) {}
+    return d;
+  })();
+  function saveVp() { store('hw_schedView', JSON.stringify(vp)); }
+  var MODES = [['list', 'Danh sách'], ['grid', 'Lưới giờ'], ['staff', 'Nhân viên']], RANGES = [['day', 'Ngày'], ['week', 'Tuần']];
+  function passFilter(it) {
+    if (vp.dog && it.dog !== vp.dog) return false;
+    if (vp.staff === '-') return !it.staff;
+    return !vp.staff || it.staff === vp.staff;
+  }
+  function renderViewBar() {
+    segButtons('vMode', MODES, function (m) { return m[1]; }, function (m) { return vp.mode === m[0]; },
+      function (m) { vp.mode = m[0]; saveVp(); renderSched(); });
+    segButtons('vRange', RANGES, function (m) { return m[1]; }, function (m) { return vp.range === m[0]; },
+      function (m) { vp.range = m[0]; saveVp(); renderSched(); });
+    var dogs = sched.dogs.slice();
+    if (vp.dog && dogs.indexOf(vp.dog) < 0) dogs.push(vp.dog);
+    fillSelect('vDog', dogs, 'Tất cả bé', vp.dog);
+    var s = $('vStaff'); fillSelect('vStaff', sched.staff, 'Tất cả nhân viên', vp.staff === '-' ? '' : vp.staff);
+    var o = el('option', null, 'Chưa giao ai'); o.value = '-'; s.appendChild(o); s.value = vp.staff;
+    $('vDog').classList.toggle('on', !!vp.dog); s.classList.toggle('on', !!vp.staff);
+    $('vDog').onchange = function () { vp.dog = this.value; saveVp(); renderSched(); };
+    s.onchange = function () { vp.staff = this.value; saveVp(); renderSched(); };
+  }
+  var PALETTE = ['#CDE8FB', '#FFE1B0', '#D3F0D6', '#F8D3E3', '#E1D8FA', '#FFF0A0', '#CFEFEE', '#F5DCCB'];
+  function staffColor(name) {
+    if (!name) return '#ECEFF2';
+    var i = sched.staff.indexOf(name);
+    if (i < 0) { i = 0; for (var k = 0; k < name.length; k++) i = (i * 31 + name.charCodeAt(k)) >>> 0; }
+    return PALETTE[i % PALETTE.length];
+  }
+  function renderLegend() {
+    var box = $('legend'); box.innerHTML = '';
+    if (vp.mode === 'list') return;
+    sched.staff.concat(['']).forEach(function (s) {
+      var x = el('span', null, s || 'Chưa giao'); x.style.background = staffColor(s); box.appendChild(x);
+    });
+  }
+  function emptyText(days) {
+    var f = vp.dog || vp.staff ? ' (đang lọc' + (vp.dog ? ' bé ' + vp.dog : '') + (vp.staff ? ' · ' + (vp.staff === '-' ? 'chưa giao ai' : vp.staff) : '') + ')' : '';
+    return (days.length === 1 ? 'Không có walk nào ngày ' + days[0].label : 'Không có walk nào tuần này') + f + '.';
+  }
+  function dayHead(d, n) {
+    var h = el('div', 'dayHead' + (d.date === sched.today ? ' today' : ''), d.label + (d.date === sched.today ? ' · hôm nay' : ''));
+    h.appendChild(el('span', null, n ? n + ' walk' : ''));
+    return h;
+  }
+  function stateText(it) {
+    if (it.state === 'on') return 'Đang dắt từ ' + it.checkIn;
+    if (it.state === 'done') return it.checkIn + '–' + it.checkOut + (it.late >= 15 ? ' · trễ ' + it.late + "'" : '');
+    return STATE_TEXT[it.state] || '';
+  }
+  function slotCard(it) {
+    var c = el('div', 'card slot');
+    c.appendChild(el('span', 'time', it.hhmm));
+    var who = el('div', 'who');
+    var dg = el('div', 'dog'); var dot = el('span', 'dot'); dot.style.background = staffColor(it.staff);
+    dg.appendChild(dot); dg.appendChild(document.createTextNode(it.dog)); who.appendChild(dg);
+    var meta = el('div', 'meta', (it.staff || 'Chưa giao ai') + ' · ' + it.type + (it.note ? ' · ' + it.note : ''));
+    if (it.extras && it.extras.length) meta.appendChild(el('span', 'xTag', ' · + ' + it.extras.join(', ')));
+    who.appendChild(meta);
+    c.appendChild(who);
+    c.appendChild(el('span', 'st ' + it.state, stateText(it)));
+    c.onclick = function () { var r = ruleByRow(it.row); if (r) openForm(r); };
+    return c;
+  }
+  function mins(hhmm) { var m = /^(\d{1,2}):(\d{2})/.exec(hhmm || ''); return m ? +m[1] * 60 + +m[2] : 0; }
+  function typeMins(t) { var m = /(\d+)\s*'/.exec(t || '') || /(\d+)/.exec(t || ''); return m ? Math.min(+m[1], 240) : 30; }
+  /** Lưới giờ. cols = [{ title, today, staffKey, items }]. */
+  function gridEl(cols) {
+    var PX = 1.1, all = [];
+    cols.forEach(function (c) { all = all.concat(c.items); });
+    // khung giờ vừa đủ các walk (ít nhất 4 tiếng); chưa có walk thì 7h–19h
+    var lo = all.length ? 24 * 60 : 7 * 60, hi = all.length ? 0 : 19 * 60;
+    all.forEach(function (it) { var s = mins(it.hhmm); lo = Math.min(lo, Math.floor(s / 60) * 60); hi = Math.max(hi, Math.ceil((s + typeMins(it.type)) / 60) * 60); });
+    if (hi - lo < 240) hi = Math.min(lo + 240, 24 * 60);
+    var H = (hi - lo) * PX, wrap = el('div', 'gWrap'), grid = el('div', 'grid');
+    var times = el('div', 'gTimes'); times.style.height = (H + 38) + 'px';
+    for (var t = lo; t <= hi; t += 60) {
+      var lb = el('div', null, String(t / 60)); lb.style.top = (38 + (t - lo) * PX) + 'px';
+      if (t === lo) lb.style.transform = 'none';
+      if (t < hi) times.appendChild(lb);
+    }
+    grid.appendChild(times);
+    cols.forEach(function (c) {
+      var col = el('div', 'gCol');
+      col.appendChild(el('div', 'gHead' + (c.today ? ' today' : ''), c.title));
+      var body = el('div', 'gBody'); body.style.height = H + 'px'; body.style.backgroundSize = '100% ' + (60 * PX) + 'px';
+      // walk trùng giờ chia làn cạnh nhau
+      var items = c.items.slice().sort(function (a, b) { return mins(a.hhmm) - mins(b.hhmm); }), lanesEnd = [], placed = [];
+      items.forEach(function (it) {
+        var s = mins(it.hhmm), e = s + Math.max(typeMins(it.type), 25), lane = 0;
+        while (lanesEnd[lane] > s) lane++;
+        lanesEnd[lane] = e; placed.push({ it: it, s: s, e: e, lane: lane });
+      });
+      placed.forEach(function (p) {
+        var lanes = 1 + Math.max.apply(null, placed.filter(function (q) { return q.s < p.e && p.s < q.e; }).map(function (q) { return q.lane; }));
+        var ev = el('div', 'ev ' + p.it.state);
+        ev.style.top = ((p.s - lo) * PX) + 'px'; ev.style.height = ((p.e - p.s) * PX - 2) + 'px';
+        ev.style.left = (p.lane * 100 / lanes) + '%'; ev.style.width = 'calc(' + (100 / lanes) + '% - 3px)';
+        ev.style.background = staffColor(p.it.staff);
+        ev.appendChild(el('b', null, p.it.hhmm + ' ' + p.it.dog));
+        ev.appendChild(document.createTextNode((c.staffKey === undefined ? (p.it.staff || 'Chưa giao') + ' · ' : '') + stateText(p.it)));
+        ev.title = p.it.hhmm + ' ' + p.it.dog + ' · ' + (p.it.staff || 'Chưa giao ai') + ' · ' + p.it.type + (p.it.note ? ' · ' + p.it.note : '');
+        ev.onclick = function () { var r = ruleByRow(p.it.row); if (r) openForm(r); };
+        body.appendChild(ev);
+      });
+      col.appendChild(body);
+      grid.appendChild(col);
+    });
+    wrap.appendChild(grid);
+    return wrap;
+  }
 
   function fillSelect(id, items, first, value) {
     var s = $(id); s.innerHTML = '';
