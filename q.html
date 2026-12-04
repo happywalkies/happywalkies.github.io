@@ -243,30 +243,37 @@
   function openZalo(url) { if (url) window.open(url, '_blank', 'noopener'); }
 
   // ---- Đăng nhập ----
+  // Nhớ dữ liệu lần trước trên máy để mở trang/chuyển tab hiện ngay, rồi cập nhật ngầm
+  function cget(k) { try { return JSON.parse(load('hwq_' + k) || 'null'); } catch (e) { return null; } }
+  function cset(k, v) { try { store('hwq_' + k, v == null ? null : JSON.stringify(v)); } catch (e) {} }
+  function cclear() { try { Object.keys(localStorage).forEach(function (k) { if (k.indexOf('hwq_') === 0) localStorage.removeItem(k); }); } catch (e) {} }
+  function showList() { show('pinView', false); show('listView', true); show('reloadBtn', true); show('logoutBtn', true); }
   function login(saved) {
     var pin = saved || $('pin').value.trim();
     if (!pin) return;
+    var cached = saved ? cget('queue') : null;
+    if (cached) { mpin = pin; data = cached; showList(); render(); }
     $('pinBtn').disabled = true; $('pinMsg').className = 'msg';
     call('managerQueue', pin).then(function (res) {
-      mpin = pin; store('hw_mpin', pin); data = res;
-      show('pinView', false); show('listView', true); show('reloadBtn', true); show('logoutBtn', true);
-      render();
+      mpin = pin; store('hw_mpin', pin); data = res; cset('queue', res);
+      showList(); render();
     }).catch(function (e) {
-      store('hw_mpin', null);
-      show('pinView', true);
+      if (cached && !/PIN/.test(e.message)) return toast('Chưa cập nhật được: ' + e.message, true);
+      store('hw_mpin', null); cclear();
+      show('listView', false); show('pinView', true);
       if (!saved) { $('pinMsg').textContent = e.message; $('pinMsg').className = 'msg err'; }
     }).then(function () { $('pinBtn').disabled = false; });
   }
   $('pinBtn').onclick = function () { login(); };
   $('pin').onkeydown = function (e) { if (e.key === 'Enter') login(); };
   $('logoutBtn').onclick = function () {
-    store('hw_mpin', null); mpin = null; $('pin').value = ''; sched = null; bills = null;
+    store('hw_mpin', null); cclear(); mpin = null; $('pin').value = ''; sched = null; bills = null;
     show('listView', false); show('reloadBtn', false); show('logoutBtn', false); show('pinView', true);
   };
   $('reloadBtn').onclick = function () { tab === 'sched' ? loadSched(true) : tab === 'bill' ? loadBills(true) : refresh(); };
   function refresh() {
     $('reloadBtn').disabled = true;
-    call('managerQueue', mpin).then(function (res) { data = res; render(); toast('Đã cập nhật'); })
+    call('managerQueue', mpin).then(function (res) { data = res; cset('queue', res); render(); toast('Đã cập nhật'); })
       .catch(function (e) { toast(e.message, true); })
       .then(function () { $('reloadBtn').disabled = false; });
   }
@@ -381,15 +388,19 @@
   function loadSched(withToast) {
     if (!weekStart) { weekStart = monday(new Date()); selDay = iso(new Date()); }
     $('weekLabel').textContent = ddmm(iso(weekStart)) + ' – ' + ddmm(iso(addDays(weekStart, 6)));
-    $('dayItems').innerHTML = '<div class="card empty">Đang tải...</div>';
+    var key = 'sched_' + iso(weekStart), cached = cget(key);
+    if (cached) { sched = cached; renderSched(); }
+    else $('dayItems').innerHTML = '<div class="card empty">Đang tải...</div>';
     $('reloadBtn').disabled = true;
     return call('managerSchedule', mpin, iso(weekStart)).then(function (res) {
-      sched = res; renderSched();
+      setSched(res);
       if (withToast) toast('Đã cập nhật');
     }).catch(function (e) {
-      $('dayItems').innerHTML = ''; toast(e.message, true);
+      if (!cached) $('dayItems').innerHTML = '';
+      toast(e.message, true);
     }).then(function () { $('reloadBtn').disabled = false; });
   }
+  function setSched(res) { sched = res; cset('sched_' + iso(weekStart), res); renderSched(); }
   function renderRequests() {
     var box = $('reqBox'); box.innerHTML = '';
     var reqs = sched.requests || [];
@@ -414,8 +425,8 @@
       function answer(accept) {
         if (!accept && !confirm('Từ chối yêu cầu của ' + q.dog + '?')) return;
         ok.disabled = no.disabled = true;
-        call('answerBooking', mpin, q.id, accept, sel.value).then(function () {
-          toast(accept ? 'Đã nhận, lịch đã được thêm' : 'Đã từ chối'); return loadSched();
+        call('answerBooking', mpin, q.id, accept, sel.value, iso(weekStart)).then(function (res) {
+          setSched(res); toast(accept ? 'Đã nhận, lịch đã được thêm' : 'Đã từ chối');
         }).catch(function (e) { ok.disabled = no.disabled = false; toast(e.message, true); });
       }
       ok.onclick = function () { answer(true); }; no.onclick = function () { answer(false); };
@@ -533,16 +544,16 @@
       form.kind === 'weekly' && !d.days.length ? 'Chọn ít nhất 1 thứ.' : '';
     if (err) return toast(err, true);
     var btn = $('saveBtn'); btn.disabled = true; btn.textContent = 'Đang lưu...';
-    call('saveSchedule', mpin, editing ? editing.row : 0, editing ? editing.sig : '', d).then(function () {
-      closeForm(); toast('Đã lưu lịch'); return loadSched();
+    call('saveSchedule', mpin, editing ? editing.row : 0, editing ? editing.sig : '', d, iso(weekStart)).then(function (res) {
+      closeForm(); setSched(res); toast('Đã lưu lịch');
     }).catch(function (e) { toast(e.message, true); })
       .then(function () { btn.disabled = false; btn.textContent = 'Lưu'; });
   };
   $('delBtn').onclick = function () {
     if (!editing || !confirm('Xóa lịch ' + editing.dog + ' ' + editing.time + '? (Các lần check in cũ vẫn giữ)')) return;
     var btn = $('delBtn'); btn.disabled = true;
-    call('deleteSchedule', mpin, editing.row, editing.sig).then(function () {
-      closeForm(); toast('Đã xóa lịch'); return loadSched();
+    call('deleteSchedule', mpin, editing.row, editing.sig, iso(weekStart)).then(function (res) {
+      closeForm(); setSched(res); toast('Đã xóa lịch');
     }).catch(function (e) { toast(e.message, true); })
       .then(function () { btn.disabled = false; });
   };
@@ -566,14 +577,17 @@
       billMonth = now.getDate() <= 7 ? shiftMonth(cur, -1) : cur;
     }
     $('monthLabel').textContent = 'Tháng ' + monthText(billMonth);
-    $('billList').innerHTML = '<div class="card empty">Đang tải...</div>';
+    var cached = cget('bills_' + billMonth);
+    if (cached) { bills = cached; renderBills(); }
+    else $('billList').innerHTML = '<div class="card empty">Đang tải...</div>';
     $('reloadBtn').disabled = true;
     return call('managerBills', mpin, billMonth).then(function (res) {
-      bills = res; renderBills();
+      setBills(res);
       if (withToast) toast('Đã cập nhật');
-    }).catch(function (e) { $('billList').innerHTML = ''; toast(e.message, true); })
+    }).catch(function (e) { if (!cached) $('billList').innerHTML = ''; toast(e.message, true); })
       .then(function () { $('reloadBtn').disabled = false; });
   }
+  function setBills(res) { bills = res; cset('bills_' + res.month, res); renderBills(); }
   function renderBills() {
     var warn = $('billWarn');
     warn.textContent = bills.missing.length ? 'Chưa có ' + bills.missing.join(', ') + ' → điền ở tab "Cài đặt" trong Sheet rồi bấm Tải lại.' : '';
@@ -619,7 +633,7 @@
       if (b && !confirm('Tạo lại bill ' + b.id + ' theo số walk hiện tại?')) return;
       x.disabled = true;
       call('createBill', mpin, c.token, bills.month, adjRow ? adjRow.firstChild.value : 0, adjRow ? adjRow.lastChild.value : '')
-        .then(function (res) { bills = res; renderBills(); toast('Đã tạo bill'); })
+        .then(function (res) { setBills(res); toast('Đã tạo bill'); })
         .catch(function (e) { x.disabled = false; toast(e.message, true); });
     }
     if (!b) {
@@ -644,7 +658,7 @@
         btn('Xóa', 'danger', function (x) {
           if (!confirm('Xóa bill ' + b.id + '?')) return;
           x.disabled = true;
-          call('deleteBill', mpin, b.id).then(function (res) { bills = res; renderBills(); toast('Đã xóa bill'); })
+          call('deleteBill', mpin, b.id).then(function (res) { setBills(res); toast('Đã xóa bill'); })
             .catch(function (e) { x.disabled = false; toast(e.message, true); });
         });
       } else {
@@ -658,7 +672,7 @@
   function setPaid(b, paid, x) {
     if (paid && !confirm('Xác nhận đã nhận ' + vnd(b.total) + ' cho bill ' + b.id + '?')) return;
     x.disabled = true;
-    call('setBillPaid', mpin, b.id, paid).then(function (res) { bills = res; renderBills(); toast(paid ? 'Đã đánh dấu đã trả' : 'Đã bỏ đánh dấu'); })
+    call('setBillPaid', mpin, b.id, paid).then(function (res) { setBills(res); toast(paid ? 'Đã đánh dấu đã trả' : 'Đã bỏ đánh dấu'); })
       .catch(function (e) { x.disabled = false; toast(e.message, true); });
   }
 
