@@ -134,7 +134,8 @@
 </div>
 
 <script>
-  var API = 'https://script.google.com/macros/s/AKfycbxLQ_VTlsAbc3rsxsHRvL3SA1-NhaiWJRDyd2CKDNWRLjA8aO1aCgl8NzIYpO8YAiwxKA/exec';
+  // Qua Cloudflare Worker. Quay lại hệ cũ hẳn: 'https://script.google.com/macros/s/AKfycbxLQ_VTlsAbc3rsxsHRvL3SA1-NhaiWJRDyd2CKDNWRLjA8aO1aCgl8NzIYpO8YAiwxKA/exec'
+  var WORKER = 'https://hw-walk-report.hw-walk-report.workers.dev/', API = WORKER;
   var PAGE = 10;
   var DAYS = ['Chủ nhật', 'Thứ hai', 'Thứ ba', 'Thứ tư', 'Thứ năm', 'Thứ sáu', 'Thứ bảy'];
   var walks = [], shown = 0, lbPhotos = [], lbIndex = 0;
@@ -146,8 +147,10 @@
     if (text != null) e.textContent = text;
     return e;
   }
-  function imgUrl(id, w) { return 'https://lh3.googleusercontent.com/d/' + encodeURIComponent(id) + '=w' + w; }
-  function fallbackUrl(id, w) { return 'https://drive.google.com/thumbnail?id=' + encodeURIComponent(id) + '&sz=w' + w; }
+  // Ảnh mới ở R2 ("r2:w/<phiên>/<file>") xem qua Worker; ảnh cũ là mã Google Drive
+  function r2Url(id) { return WORKER + 'p/' + String(id).slice(3); }
+  function imgUrl(id, w) { return /^r2:/.test(id) ? r2Url(id) : 'https://lh3.googleusercontent.com/d/' + encodeURIComponent(id) + '=w' + w; }
+  function fallbackUrl(id, w) { return /^r2:/.test(id) ? r2Url(id) : 'https://drive.google.com/thumbnail?id=' + encodeURIComponent(id) + '&sz=w' + w; }
   function loadImg(img, id, w) {
     img.src = imgUrl(id, w);
     img.onerror = function () { img.onerror = null; img.src = fallbackUrl(id, w); };
