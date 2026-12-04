@@ -113,7 +113,7 @@
   <!-- Form -->
   <section id="formView" class="hidden">
     <div class="card">
-      <div class="hint">Xin chào <b id="staffName"></b></div>
+      <div class="hint">Xin chào <b id="staffName"></b> <span id="syncNote" class="hidden">· đang cập nhật…</span></div>
       <b style="display:block;margin-top:8px">Lịch dắt hôm nay</b>
       <div id="dayList" class="day"><div class="hint">Đang tải...</div></div>
       <details id="adhoc">
@@ -215,30 +215,44 @@
   function load(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
 
   // ---- Đăng nhập ----
-  function doLogin(savedPin) {
+  // Hiện dữ liệu đăng nhập (lần đầu: dựng form mới; refresh: giữ nguyên những gì đang chọn/nhập)
+  function applyLogin(res, pin, refresh) {
+    state.pin = pin;
+    $('staffName').textContent = res.name;
+    var keepDog = refresh ? $('dog').value : '', keepType = refresh ? selectedWalkType() : '';
+    fillDogs(res.dogs);
+    fillWalkTypes(res.walkTypes);
+    fillAdhoc(res.dogs, res.walkTypes);
+    if (!refresh) resetForm();
+    else {
+      if (keepDog) { $('dog').value = keepDog; showHomeInfo(); }
+      [].forEach.call(document.querySelectorAll('input[name="walkType"]'), function (r) { r.checked = r.value === keepType; });
+    }
+    show('pinView', false); show('formView', true); show('logoutBtn', true);
+    if (res.day) renderDay(res.day); else if (!refresh) loadDay();
+    if (res.recent) renderRecent(res.recent); else loadRecent();
+  }
+  function setSync(on) { $('syncNote').classList.toggle('hidden', !on); }
+  function doLogin(savedPin, background) {
     var pin = savedPin || $('pin').value.trim();
     if (!pin) return;
     $('pinBtn').disabled = true;
     msg('pinMsg', '');
+    if (background) setSync(true);
     call('login', pin).then(function (res) {
-      state.pin = pin;
       store('hw_pin', pin);
-      $('staffName').textContent = res.name;
-      fillDogs(res.dogs);
-      fillWalkTypes(res.walkTypes);
-      fillAdhoc(res.dogs, res.walkTypes);
-      resetForm();
-      show('pinView', false); show('formView', true); show('logoutBtn', true);
-      if (res.day) renderDay(res.day); else loadDay();
-      loadRecent();
+      try { store('hw_cache', JSON.stringify({ pin: pin, res: res })); } catch (e) {}
+      applyLogin(res, pin, !!background);
     }).catch(function (e) {
-      store('hw_pin', null);
+      var t = errText(e);
+      if (background && !/PIN/.test(t)) return; // mất mạng / máy chủ chậm: giữ màn hình đã lưu
+      store('hw_pin', null); store('hw_cache', null);
       show('pinView', true); show('formView', false);
-      msg('pinMsg', errText(e), 'err');
-    }).then(function () { $('pinBtn').disabled = false; });
+      msg('pinMsg', t, 'err');
+    }).then(function () { $('pinBtn').disabled = false; setSync(false); });
   }
   function logout() {
-    store('hw_pin', null); state.pin = null; state.token = null; $('pin').value = '';
+    store('hw_pin', null); store('hw_cache', null); state.pin = null; state.token = null; $('pin').value = '';
     show('formView', false); show('logoutBtn', false); show('pinView', true);
   }
   function fillDogs(dogs) {
@@ -728,23 +742,31 @@
     }).then(function () { btn.disabled = false; btn.textContent = 'Gửi report'; });
   }
 
-  function loadRecent() {
-    call('getMyRecent', state.pin).then(function (rows) {
-      var t = $('recent'); t.innerHTML = '';
-      if (!rows.length) { t.innerHTML = '<tr><td class="hint">Chưa có walk nào.</td></tr>'; return; }
-      rows.forEach(function (r) {
-        var tr = document.createElement('tr');
-        [r.date, r.dog, r.walkType ? 'Gói ' + r.walkType : '', r.km + ' km', r.minutes + "'", r.approved ? '✓ Duyệt' : 'Chờ'].forEach(function (v) {
-          var td = document.createElement('td'); td.textContent = v; tr.appendChild(td);
-        });
-        t.appendChild(tr);
+  function renderRecent(rows) {
+    var t = $('recent'); t.innerHTML = '';
+    if (!rows.length) { t.innerHTML = '<tr><td class="hint">Chưa có walk nào.</td></tr>'; return; }
+    rows.forEach(function (r) {
+      var tr = document.createElement('tr');
+      [r.date, r.dog, r.walkType ? 'Gói ' + r.walkType : '', r.km + ' km', r.minutes + "'", r.approved ? '✓ Duyệt' : 'Chờ'].forEach(function (v) {
+        var td = document.createElement('td'); td.textContent = v; tr.appendChild(td);
       });
-    }).catch(function () { $('recent').innerHTML = '<tr><td class="hint">Không tải được.</td></tr>'; });
+      t.appendChild(tr);
+    });
+  }
+  function loadRecent() {
+    call('getMyRecent', state.pin).then(renderRecent)
+      .catch(function () { $('recent').innerHTML = '<tr><td class="hint">Không tải được.</td></tr>'; });
   }
 
   $('pin').addEventListener('keydown', function (e) { if (e.key === 'Enter') doLogin(); });
-  var saved = load('hw_pin');
-  if (saved) doLogin(saved); else show('pinView', true);
+  // Mở trang: hiện ngay dữ liệu lần trước (lưu trên máy), rồi cập nhật ngầm từ máy chủ
+  var saved = load('hw_pin'), cached = null;
+  try { cached = JSON.parse(load('hw_cache') || 'null'); } catch (e) {}
+  if (saved && cached && cached.pin === saved && cached.res) {
+    applyLogin(cached.res, saved, false);
+    doLogin(saved, true);
+  } else if (saved) doLogin(saved);
+  else show('pinView', true);
 </script>
 </body>
 </html>
